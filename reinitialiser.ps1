@@ -1,6 +1,6 @@
 # Remet tout le système à zéro avant une démonstration.
 # Conservés : le modèle entraîné hors ligne (passerelle/modele.json) et le flux Node-RED (nodered/).
-$compose = "-f", "docker-compose.yml", "-f", "docker-compose.kafka-dev.yml"
+$compose = "-f", "docker-compose.yml"
 
 docker compose @compose down
 docker volume rm sepsiswatch-iot-edge-cloud_mosquitto_data

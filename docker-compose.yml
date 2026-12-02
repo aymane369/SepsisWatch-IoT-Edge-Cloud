@@ -15,7 +15,48 @@ services:
       retries: 5
       start_period: 5s
 
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNE://:9092,CONTROLLER://:9093,EXTERNE://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:9092,EXTERNE://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNE:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNE:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNE
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
 
+  kafka-init:
+    image: apache/kafka:3.9.0
+    container_name: kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092",
+                 "--create", "--if-not-exists", "--topic", "vitals.enrichis",
+                 "--partitions", "4", "--replication-factor", "1",
+                 "--config", "retention.ms=604800000"]
+    restart: "no"
+
+  
   passerelle-1:
     build: ./passerelle
     container_name: passerelle-1
@@ -24,6 +65,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_1}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -42,6 +85,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_2}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -58,6 +103,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_3}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -74,6 +121,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_4}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
