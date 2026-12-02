@@ -1,0 +1,12 @@
+data/
+__pycache__/
+.venv/
+entrainement/*.csv
+tampon/
+passerelle/tampon/
+etat/
+passerelle/etat/
+nodered/.*.backup
+.env
+mosquitto/config/passwd
+nodered/flows_cred.json

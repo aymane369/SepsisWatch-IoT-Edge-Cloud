@@ -1,0 +1,191 @@
+[
+    {
+        "id": "f6f2187d.f17ca8",
+        "type": "tab",
+        "label": "Flow 1",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "61fd0e5c52c24132",
+        "type": "mqtt-broker",
+        "name": "",
+        "broker": "mosquitto",
+        "port": 1883,
+        "clientid": "nodered-alertes",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": false,
+        "autoUnsubscribe": false,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "3cc11d24.ff01a2",
+        "type": "comment",
+        "z": "f6f2187d.f17ca8",
+        "name": "WARNING: please check you have started this container with a volume that is mounted to /data\\n otherwise any flow changes are lost when you redeploy or upgrade the container\\n (e.g. upgrade to a more recent node-red docker image).\\n  If you are using named volumes you can ignore this warning.\\n Double click or see info side panel to learn how to start Node-RED in Docker to save your work",
+        "info": "\nTo start docker with a bind mount volume (-v option), for example:\n\n```\ndocker run -it -p 1880:1880 -v /home/user/node_red_data:/data --name mynodered nodered/node-red\n```\n\nwhere `/home/user/node_red_data` is a directory on your host machine where you want to store your flows.\n\nIf you do not do this then you can experiment and redploy flows, but if you restart or upgrade the container the flows will be disconnected and lost. \n\nThey will still exist in a hidden data volume, which can be recovered using standard docker techniques, but that is much more complex than just starting with a named volume as described above.",
+        "x": 350,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "f073ac05cecc0462",
+        "type": "mqtt in",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "topic": "hopital/+/+/news2",
+        "qos": "2",
+        "datatype": "json",
+        "broker": "61fd0e5c52c24132",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 260,
+        "wires": [
+            [
+                "33a149174b69058b"
+            ]
+        ]
+    },
+    {
+        "id": "86426944c25efe2b",
+        "type": "debug",
+        "z": "f6f2187d.f17ca8",
+        "name": "debug 1",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 880,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "33a149174b69058b",
+        "type": "switch",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "property": "payload.alerte",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "nempty"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 460,
+        "y": 260,
+        "wires": [
+            [
+                "294175b8c5c14ddd"
+            ]
+        ]
+    },
+    {
+        "id": "294175b8c5c14ddd",
+        "type": "function",
+        "z": "f6f2187d.f17ca8",
+        "name": "function 1",
+        "func": "const p = msg.payload;\n\nconst NOMS = {\n    hr: \"fréquence cardiaque\", o2sat: \"saturation en oxygène\", temp: \"température\",\n    sbp: \"pression systolique\", map: \"pression moyenne\", dbp: \"pression diastolique\",\n    resp: \"fréquence respiratoire\", indice_choc: \"indice de choc\",\n    pression_pulsee: \"pression pulsée\"\n};\nconst raisons = [...new Set((p.risque_explication || [])\n    .filter(v => !v.endsWith(\"_age\") && v !== \"heure_sejour\")\n    .map(v => NOMS[v] || NOMS[v.split(\"_\")[0]] || v))];\n\nconst risque = p.risque_edge !== undefined ? Math.round(p.risque_edge * 1000) / 10 : null;\nconst lieu = \"Service \" + p.service + \", lit \" + p.lit;\nlet texte;\n// Pour un rappel, on annonce le niveau de l'alerte en cours (il ne redescend pas),\n// sinon la priorité de l'heure.\nconst niveau = (p.alerte === \"rappel\" && p.alerte_niveau) ? p.alerte_niveau : p.priorite;\n\nif (p.alerte === \"fin\") {\nconst raisons_fin = {\n    sortie: \"patient sorti du service\",\n    nouveau_patient: \"nouveau patient dans le lit, sortie de l'ancien non reçue\"\n};\ntexte = \"FIN D'ALERTE - \" + lieu + \" : \" + (raisons_fin[p.raison_fin] || \"situation revenue au calme\");} else {\n    if (niveau === \"critique\") {\n        texte = \"CRITIQUE - \" + lieu + \" : NEWS2 à \" + p.news2 + \" et risque de sepsis \" + risque + \" %\";\n    } else if (niveau === \"urgente\") {\n        texte = \"URGENT - \" + lieu + \" : NEWS2 à \" + p.news2;\n    } else {\n        texte = \"VIGILANCE - \" + lieu + \" : risque de sepsis \" + risque + \" %\";\n    }\n    if (raisons.length > 0 && niveau !== \"urgente\") {\n        texte += \" (\" + raisons.join(\", \") + \")\";\n    }\n    if (p.alerte === \"rappel\") {\n        texte = \"RAPPEL - \" + texte;\n    }\n}\n\nmsg.topic = \"hopital/alertes/service-\" + p.service;\nmsg.payload = {\n    alerte: p.alerte,\n    type:niveau,\n    patient_id: p.patient_id,\n    service: p.service,\n    lit: p.lit,\n    news2: p.news2,\n    risque_edge: p.risque_edge,\n    raisons: raisons,\n    timestamp: p.timestamp,\n    message: texte\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 660,
+        "y": 260,
+        "wires": [
+            [
+                "f1d239cb3b5f65f5",
+                "86426944c25efe2b"
+            ]
+        ]
+    },
+    {
+        "id": "f1d239cb3b5f65f5",
+        "type": "mqtt out",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "61fd0e5c52c24132",
+        "x": 890,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "bfae755cf43eb462",
+        "type": "mqtt in",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "topic": "hopital/etat/#",
+        "qos": "2",
+        "datatype": "utf8",
+        "broker": "61fd0e5c52c24132",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 230,
+        "y": 420,
+        "wires": [
+            [
+                "7df5af2cf735ceb3"
+            ]
+        ]
+    },
+    {
+        "id": "7df5af2cf735ceb3",
+        "type": "function",
+        "z": "f6f2187d.f17ca8",
+        "name": "function 2",
+        "func": "// Nom de l'émetteur, tiré du sujet : hopital/etat/passerelle-2 ou hopital/etat/simulateur\nconst nom = msg.topic.split(\"/\").pop();\nconst estSimulateur = (nom === \"simulateur\");\nconst service = estSimulateur ? null : Number(nom.split(\"-\")[1]);\n\n// Dernier état connu de chaque émetteur\nconst etats = flow.get(\"etats_passerelles\") || {};\nconst avant = etats[nom];\netats[nom] = msg.payload;\nflow.set(\"etats_passerelles\", etats);\n\nlet alerte, texte;\nif (msg.payload === \"hors ligne\") {\n    alerte = \"panne\";\n    texte = estSimulateur\n        ? \"PANNE - simulateur hors ligne : plus aucune mesure n'arrive des 80 lits\"\n        : \"PANNE - \" + nom + \" hors ligne : les 20 lits du service \" + service + \" ne sont plus surveillés\";\n} else if (msg.payload === \"en ligne\" && avant === \"hors ligne\") {\n    alerte = \"retour\";\n    texte = estSimulateur\n        ? \"RETOUR - simulateur de nouveau en ligne : les mesures reprennent\"\n        : \"RETOUR - \" + nom + \" de nouveau en ligne : surveillance du service \" + service + \" rétablie\";\n} else {\n    return null;   // en ligne au démarrage : rien à signaler\n}\n\nmsg.topic = \"hopital/alertes/technique\";\nmsg.payload = {\n    alerte: alerte,\n    type: \"technique\",\n    service: service,\n    passerelle: nom,\n    timestamp: new Date().toISOString(),\n    message: texte\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 420,
+        "wires": [
+            [
+                "86426944c25efe2b",
+                "f1d239cb3b5f65f5"
+            ]
+        ]
+    }
+]
