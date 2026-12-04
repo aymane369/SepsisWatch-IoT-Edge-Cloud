@@ -201,7 +201,20 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
-  
+  labo:
+    build: ./labo
+    container_name: labo
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sante')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
 volumes:
   nodered_data:
   mosquitto_data:
