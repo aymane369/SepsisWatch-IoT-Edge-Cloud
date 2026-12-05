@@ -164,11 +164,22 @@ services:
     environment:
       - KAFKA_BOOTSTRAP=kafka:9092
       - KAFKA_TOPIC=vitals.enrichis
+      - PSEUDO_CLE=${PSEUDO_CLE}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - LABO_URL=http://labo:8000
     volumes:
       - ./sortie:/app/sortie
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      chargeur-patients:
+        condition: service_completed_successfully
+      labo:
+        condition: service_healthy
     mem_limit: 256m
     restart: unless-stopped
   postgres:
