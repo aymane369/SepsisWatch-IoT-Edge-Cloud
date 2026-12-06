@@ -4,7 +4,7 @@ $compose = "-f", "docker-compose.yml"
 
 docker compose @compose down
 docker volume rm sepsiswatch-iot-edge-cloud_mosquitto_data
-docker volume rm sepsiswatch-iot-edge-cloud_etat sepsiswatch-iot-edge-cloud_tampon 2>$null
+docker volume rm sepsiswatch-iot-edge-cloud_etat sepsiswatch-iot-edge-cloud_tampon sepsiswatch-iot-edge-cloud_kafka_data 2>$null
 docker compose @compose up -d --build
 
 Write-Host "Systeme remis a zero : tout repart comme au premier demarrage."
