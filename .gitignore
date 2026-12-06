@@ -9,3 +9,5 @@ passerelle/etat/
 nodered/.*.backup
 .env
 mosquitto/config/passwd
+.pytest_cache/
+.vscode/

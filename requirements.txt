@@ -3,3 +3,9 @@ confluent-kafka
 pandas
 numpy
 scikit-learn
+paho-mqtt>=2.0
+confluent-kafka
+pandas
+numpy
+scikit-learn
+pytest
