@@ -3,6 +3,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 import os
+import signal
 import pandas as pd
 import paho.mqtt.client as mqtt
 
@@ -93,8 +94,21 @@ client.username_pw_set("simulateur", os.environ.get("MQTT_MDP"))
 client.connect(os.environ.get("MQTT_HOST", "localhost"), 1883, keepalive=10)
 client.loop_start()
 
+arret_demande = False
+
+
+def arreter(signum, frame):
+    """Docker demande l'arrêt (SIGTERM) ou Ctrl+C (SIGINT) : on lève seulement un drapeau.
+    Le tour en cours se termine, puis la boucle s'arrête proprement."""
+    global arret_demande
+    arret_demande = True
+
+
+signal.signal(signal.SIGTERM, arreter)
+signal.signal(signal.SIGINT, arreter)
+
 tour = 0
-while True:
+while not arret_demande:
     for i in range(NB_LITS):
         if lits[i]["heure"] >= len(lits[i]["df"]):
             publier_sortie(i, lits[i])  # le séjour est terminé : on publie ses étiquettes
@@ -122,4 +136,16 @@ while True:
     tour += 1
     print(f"Tour {tour} : {NB_LITS} messages publiés, {sorties} sorties au total")
     sauvegarder_etat()  # après chaque tour : un redémarrage reprend les mêmes patients
-    time.sleep(SECONDES_PAR_HEURE)
+    for _ in range(SECONDES_PAR_HEURE * 10):
+        if arret_demande:
+            break
+        time.sleep(0.1)
+# Arrêt propre : annoncer le départ (le testament n'est pas envoyé si on se déconnecte proprement)
+print("Arrêt demandé : tour terminé et état sauvegardé")
+try:
+    client.publish("hopital/etat/simulateur", "hors ligne", qos=1, retain=True).wait_for_publish(2)
+except (RuntimeError, ValueError):
+    pass  # Mosquitto déjà injoignable : il enverra le testament lui-même
+client.disconnect()
+client.loop_stop()
+print("Simulateur arrêté proprement")
