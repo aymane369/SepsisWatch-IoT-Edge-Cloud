@@ -1,3 +1,13 @@
+# Benchmark Spark (profil "benchmark") : ne démarre PAS avec un simple "docker compose up".
+# Voir benchmark/README.md pour le lancer.
+x-spark-commun: &spark-commun
+  build:
+    context: ./benchmark
+    target: spark
+  image: sepsiswatch-spark
+  profiles: ["benchmark"]
+  restart: unless-stopped
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
@@ -263,6 +273,63 @@ services:
       retries: 10
     mem_limit: 512m
     restart: unless-stopped
+  spark-master:
+    <<: *spark-commun
+    container_name: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"
+    mem_limit: 512m
+  spark-worker-1:
+    <<: *spark-commun
+    container_name: spark-worker-1
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--host", "spark-worker-1", "--cores", "1", "--memory", "${SPARK_MEMOIRE:-1g}", "--webui-port", "8081"]
+    volumes:
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    cpus: 1
+    mem_limit: 2g
+  spark-worker-2:
+    <<: *spark-commun
+    container_name: spark-worker-2
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--host", "spark-worker-2", "--cores", "1", "--memory", "${SPARK_MEMOIRE:-1g}", "--webui-port", "8081"]
+    volumes:
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    cpus: 1
+    mem_limit: 2g
+  airflow:
+    build:
+      context: ./benchmark
+      target: airflow
+    image: sepsiswatch-airflow
+    container_name: airflow
+    profiles: ["benchmark"]
+    command: ["standalone"]
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False
+      - AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL=30
+      - AIRFLOW__WEBSERVER__WORKERS=1
+      - MEMOIRE_EXECUTEUR=${SPARK_MEMOIRE:-1g}
+    ports:
+      - "8088:8080"
+    volumes:
+      - ./benchmark/dags:/opt/airflow/dags:ro
+      - ./benchmark/spark:/opt/benchmark/spark:ro
+      - ./databricks:/opt/databricks:ro
+      - ./data:/app/data:ro
+      - ./resultats:/opt/resultats
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    mem_limit: 3500m
+    restart: unless-stopped
 volumes:
   nodered_data:
   mosquitto_data:
@@ -271,5 +338,6 @@ volumes:
   timescale_data:
   tampon:
   kafka_data:
+  benchmark_donnees:
 
 
