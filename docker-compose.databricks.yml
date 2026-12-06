@@ -1,0 +1,18 @@
+# Envoi des fichiers de sortie/ vers le Volume Databricks. Fichier à part du docker-compose.yml principal.
+# Prérequis : DATABRICKS_HOST et DATABRICKS_TOKEN dans le fichier .env (jamais dans Git).
+# Lancement : docker compose -f docker-compose.databricks.yml up -d --build
+name: sepsiswatch-envoi
+
+services:
+  envoi-databricks:
+    build:
+      context: ./outils
+      dockerfile: Dockerfile.envoi
+    container_name: envoi-databricks
+    environment:
+      - DATABRICKS_HOST=${DATABRICKS_HOST}
+      - DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+    volumes:
+      - ./sortie:/app/sortie
+    mem_limit: 128m
+    restart: unless-stopped
