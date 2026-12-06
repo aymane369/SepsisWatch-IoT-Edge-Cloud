@@ -2,11 +2,13 @@
 - vitals   : les mesures des passerelles, telles quelles ;
 - patients : la fiche (PostgreSQL) des patients pas encore envoyés ;
 - labo     : les analyses (API labo) des heures vues dans le lot.
+En plus (chemin rapide), chaque mesure est écrite dans TimescaleDB environ 1 s après son arrivée, pour Grafana.
 Tous les fichiers utilisent le même identifiant déguisé que les passerelles."""
 import hashlib
 import hmac
 import json
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,6 +76,35 @@ def ecrire(sous_dossier, nom, lignes):
         for ligne in lignes:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
     temporaire.replace(dossier / nom)
+# Chemin rapide : les champs du message gardés pour Grafana, dans l'ordre des colonnes de la table
+CHAMPS_MESURE = ["timestamp", "patient_id", "service", "lit", "heure_sejour", "hr", "o2sat", "temp",
+                 "sbp", "map", "dbp", "resp", "news2", "niveau", "risque_edge", "priorite"]
+INSERTION_MESURE = """
+    INSERT INTO mesures (time, patient_id, service, lit, heure_sejour, hr, o2sat, temp,
+                         sbp, map, dbp, resp, news2, niveau, risque_edge, priorite)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT DO NOTHING"""
+connexion_ts = None  # connexion à TimescaleDB, ouverte au premier besoin
+
+
+def ecrire_mesures(mesures):
+    """Écrit les mesures dans TimescaleDB. Renvoie celles qui restent à écrire (vide si tout est passé)."""
+    global connexion_ts
+    try:
+        if connexion_ts is None or connexion_ts.closed:
+            connexion_ts = psycopg.connect(host=os.environ.get("TIMESCALE_HOST", "timescaledb"),
+                                           user=os.environ["TIMESCALE_USER"],
+                                           password=os.environ["TIMESCALE_PASSWORD"],
+                                           dbname=os.environ["TIMESCALE_DB"],
+                                           autocommit=True, connect_timeout=3)
+        with connexion_ts.cursor() as curseur:
+            curseur.executemany(INSERTION_MESURE, [[m.get(c) for c in CHAMPS_MESURE] for m in mesures])
+        return []
+    except psycopg.Error as erreur:
+        print(f"[pont] TimescaleDB indisponible, nouvel essai dans 10 s : {erreur}")
+        connexion_ts = None
+        return mesures[-5000:]  # on garde au plus 5000 mesures en attente
+
 
 
 def preparer_lot(messages, carnet, deja_envoyes):
@@ -127,6 +158,8 @@ def main():
     consommateur.subscribe([KAFKA_TOPIC])
     print(f"[pont] lecture de {KAFKA_TOPIC} sur {KAFKA_BOOTSTRAP}, un lot toutes les {INTERVALLE} s")
     lot = []
+    rapide = []   # mesures pas encore écrites dans TimescaleDB
+    reessai = 0   # pas de nouvel essai TimescaleDB avant ce moment (après une panne)
     debut = datetime.now(timezone.utc)
     try:
         while True:
@@ -137,8 +170,14 @@ def main():
                 else:
                     try:
                         lot.append(json.loads(msg.value()))
+                        rapide.append(lot[-1])
                     except ValueError:
                         print("[pont] message illisible ignoré")
+            # chemin rapide : dès que la rafale est passée (ou 500 mesures en attente)
+            if rapide and (msg is None or len(rapide) >= 500) and time.monotonic() >= reessai:
+                rapide = ecrire_mesures(rapide)
+                if rapide:
+                    reessai = time.monotonic() + 10
             if (datetime.now(timezone.utc) - debut).total_seconds() >= INTERVALLE:
                 if lot:
                     try:
