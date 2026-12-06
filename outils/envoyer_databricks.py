@@ -66,7 +66,7 @@ def main():
     if not os.environ.get("DATABRICKS_HOST") or not os.environ.get("DATABRICKS_TOKEN"):
         sys.exit("DATABRICKS_HOST et DATABRICKS_TOKEN doivent être dans le fichier .env")
     w = WorkspaceClient()
-    w.current_user.me()      # échoue tout de suite si l'adresse ou le jeton sont faux
+    w.files.get_directory_metadata(f"{VOLUME}/vitals")   # échoue tout de suite si l'adresse, le jeton ou le chemin sont faux
     print(f"[envoi] connecté à Databricks, destination : {VOLUME}")
     deja = charger_etat()
     une_fois = "--une-fois" in sys.argv
