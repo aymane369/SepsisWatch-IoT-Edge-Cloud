@@ -1,4 +1,5 @@
 """Crée les comptes MQTT : un mot de passe par client, gardé dans .env, et le fichier passwd de Mosquitto.
+Crée aussi PSEUDO_CLE, la clé de pseudonymisation des patient_id, si elle n'existe pas encore.
 À lancer depuis la racine du projet : python mosquitto/creer_comptes.py"""
 import secrets
 import subprocess
@@ -23,11 +24,19 @@ for var in COMPTES.values():
     if not valeurs.get(var):
         valeurs[var] = secrets.token_hex(16)
         lignes.append(f"{var}={valeurs[var]}")
+
+# 2. La clé qui pseudonymise les patient_id avant l'envoi vers Kafka.
+#    Créée une seule fois : si on la changeait, un même patient aurait un autre pseudonyme.
+if not valeurs.get("PSEUDO_CLE"):
+    valeurs["PSEUDO_CLE"] = secrets.token_hex(32)
+    lignes.append(f"PSEUDO_CLE={valeurs['PSEUDO_CLE']}")
 env.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 
-# 2. Le fichier passwd de Mosquitto (mots de passe hachés), créé avec l'outil officiel mosquitto_passwd
+# 3. Le fichier passwd de Mosquitto (mots de passe hachés), créé avec l'outil officiel mosquitto_passwd
 dossier = Path("mosquitto/config").resolve()
-commandes = " && ".join(
+# On repart d'un fichier vide à chaque fois : mosquitto_passwd -c refuse d'écraser un fichier existant.
+# Les mots de passe ne changent pas, ils viennent de .env.
+commandes = "rm -f /m/passwd && " + " && ".join(
     f"mosquitto_passwd {'-c ' if i == 0 else ''}-b /m/passwd {nom} {valeurs[var]}"
     for i, (nom, var) in enumerate(COMPTES.items()))
 # Mosquitto ne tourne pas en administrateur : les fichiers doivent appartenir à son utilisateur
