@@ -89,9 +89,11 @@ services:
       - "1880:1880"
     environment:
       - FLOWS=/data/projet/flows.json
+      - MQTT_MDP_NODERED=${MQTT_MDP_NODERED}
     volumes:
       - nodered_data:/data
       - ./nodered:/data/projet
+      - ./nodered/settings.js:/data/settings.js:ro
     depends_on:
       mosquitto:
         condition: service_healthy
