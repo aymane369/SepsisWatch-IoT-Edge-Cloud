@@ -6,7 +6,7 @@
 # MAGIC
 # MAGIC **Règle d'or : aucune fenêtre ne regarde après l'heure courante** (pas de fuite du futur).
 # MAGIC `build_features` est une fonction pure : la même s'applique à l'historique (entraînement) et au flux (prédiction).
-# MAGIC Pour l'historique, changer `SOURCE` et `TARGET` ci-dessous.
+# MAGIC Pour l'historique, lancer avec les paramètres `source` et `target` (voir la cellule ci-dessous).
 
 # COMMAND ----------
 
@@ -21,8 +21,12 @@ def T(name):
     return f"{CATALOG}.{SCHEMA}.{name}"
 
 
-SOURCE = T("silver_vitals")      # historique : T("silver_history")
-TARGET = T("gold_features")      # historique : T("gold_features_train")
+# Par défaut : le flux en direct. Pour l'historique d'entraînement, lancer avec les paramètres
+# source = silver_history et target = gold_features_train (c'est ce que fait 05_historique).
+dbutils.widgets.text("source", "silver_vitals")
+dbutils.widgets.text("target", "gold_features")
+SOURCE = T(dbutils.widgets.get("source"))
+TARGET = T(dbutils.widgets.get("target"))
 
 VITALS = ["hr", "o2sat", "temp", "sbp", "map", "dbp", "resp"]
 ROLL_VITALS = ["hr", "resp", "sbp", "map", "temp", "o2sat"]       # statistiques et pente sur 6 h
