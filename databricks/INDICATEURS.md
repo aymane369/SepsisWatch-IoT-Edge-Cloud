@@ -101,7 +101,7 @@ Les alertes du modèle (`risque_alerte`) et le `risque_edge` (0,05, 0,06, 0,10, 
 - **Données** : `silver_vitals` : `patient_id`, `Lactate`.
 - **Exemple** : lactate mesuré chez A (1,5), B (3,1) et C (2,4) : 3 patients ; supérieur à 2 chez B et C : 100 × 2 ÷ 3 = **66,7 %**.
 - **Interprétation** : approxime la part des patients en situation sévère parmi ceux qu'on a jugé utile de tester.
-- **Limites** : biais de sélection (on mesure le lactate surtout chez les patients inquiétants) ; le seuil de 2 est conventionnel.
+- **Limites** : biais de sélection (on mesure le lactate surtout chez les patients inquiétants : dans PhysioNet, environ la moitié des mesures dépassent 2) ; le seuil de 2 est conventionnel (2 mmol/L). L'unité du jeu PhysioNet est documentée autrement, mais les valeurs observées ont l'ordre de grandeur du mmol/L (médiane 2,0 ; 95e centile 9,1 sur 2 185 mesures de l'hôpital A) : le seuil reste donc pertinent, avec cette réserve.
 
 ### C3 · Délai avant le premier lactate
 - **Signification** : heure du séjour à laquelle le lactate est mesuré pour la première fois.

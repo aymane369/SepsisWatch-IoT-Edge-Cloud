@@ -39,7 +39,7 @@ La cible n'est jamais envoyée par le pont : elle n'existe que dans les données
 | Activité du labo | `n_labo_6h` | 1 | nombre d'heures avec des analyses sur 6 h |
 | Cible (historique seulement) | `sepsis_label` | 1 | |
 
-Au total **109 colonnes** (110 avec la cible dans l'historique). Toutes les statistiques ignorent les valeurs NULL.
+Au total **109 colonnes** dans le direct. L'historique d'entraînement n'a pas `ts`, `service` ni `lit` (absents de PhysioNet) et a en plus la cible `sepsis_label` : 107 colonnes. Toutes les statistiques ignorent les valeurs NULL.
 
 ## 4. Découpage pour l'évaluation (proposition)
 
