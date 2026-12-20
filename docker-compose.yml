@@ -1,3 +1,13 @@
+# Benchmark Spark (profil "benchmark") : ne démarre PAS avec un simple "docker compose up".
+# Voir benchmark/README.md pour le lancer.
+x-spark-commun: &spark-commun
+  build:
+    context: ./benchmark
+    target: spark
+  image: sepsiswatch-spark
+  profiles: ["benchmark"]
+  restart: unless-stopped
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
@@ -15,7 +25,51 @@ services:
       retries: 5
       start_period: 5s
 
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: kafka
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNE://:9092,CONTROLLER://:9093,EXTERNE://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:9092,EXTERNE://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNE:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNE:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNE
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
 
+  kafka-init:
+    image: apache/kafka:3.9.0
+    container_name: kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092",
+                 "--create", "--if-not-exists", "--topic", "vitals.enrichis",
+                 "--partitions", "4", "--replication-factor", "1",
+                 "--config", "retention.ms=604800000"]
+    restart: "no"
+
+  
   passerelle-1:
     build: ./passerelle
     container_name: passerelle-1
@@ -24,6 +78,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_1}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -42,6 +98,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_2}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -58,6 +116,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_3}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -74,6 +134,8 @@ services:
       - MQTT_HOST=mosquitto
       - PSEUDO_CLE=${PSEUDO_CLE}
       - MQTT_MDP=${MQTT_MDP_PASSERELLE_4}
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -109,10 +171,169 @@ services:
       mosquitto:
         condition: service_healthy
     restart: unless-stopped
+  pont:
+    build: ./pont
+    container_name: pont
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - KAFKA_TOPIC=vitals.enrichis
+      - PSEUDO_CLE=${PSEUDO_CLE}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - LABO_URL=http://labo:8000
+      - TIMESCALE_USER=${TIMESCALE_USER}
+      - TIMESCALE_PASSWORD=${TIMESCALE_PASSWORD}
+      - TIMESCALE_DB=${TIMESCALE_DB}
+    volumes:
+      - ./sortie:/app/sortie
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      timescaledb:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      chargeur-patients:
+        condition: service_completed_successfully
+      labo:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+  envoi-databricks:
+    build:
+      context: ./outils
+      dockerfile: Dockerfile.envoi
+    container_name: envoi-databricks
+    environment:
+      - DATABRICKS_HOST=${DATABRICKS_HOST}
+      - DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+    volumes:
+      - ./sortie:/app/sortie
+    mem_limit: 128m
+    restart: on-failure:3
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+    restart: unless-stopped
+  chargeur-patients:
+    build: ./postgres
+    container_name: chargeur-patients
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - ./data:/app/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  labo:
+    build: ./labo
+    container_name: labo
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sante')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: timescaledb
+    environment:
+      - POSTGRES_USER=${TIMESCALE_USER}
+      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD}
+      - POSTGRES_DB=${TIMESCALE_DB}
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+      - ./timescaledb/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+    restart: unless-stopped
+  spark-master:
+    <<: *spark-commun
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"
+    mem_limit: 512m
+  spark-worker-1:
+    <<: *spark-commun
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--host", "spark-worker-1", "--cores", "1", "--memory", "${SPARK_MEMOIRE:-1g}", "--webui-port", "8081"]
+    volumes:
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    cpus: 1
+    mem_limit: 2g
+  spark-worker-2:
+    <<: *spark-commun
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--host", "spark-worker-2", "--cores", "1", "--memory", "${SPARK_MEMOIRE:-1g}", "--webui-port", "8081"]
+    volumes:
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    cpus: 1
+    mem_limit: 2g
+  airflow:
+    build:
+      context: ./benchmark
+      target: airflow
+    image: sepsiswatch-airflow
+    profiles: ["benchmark"]
+    command: ["standalone"]
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False
+      - AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL=30
+      - AIRFLOW__WEBSERVER__WORKERS=1
+      - MEMOIRE_EXECUTEUR=${SPARK_MEMOIRE:-1g}
+    ports:
+      - "8088:8080"
+    volumes:
+      - ./benchmark/dags:/opt/airflow/dags:ro
+      - ./benchmark/spark:/opt/benchmark/spark:ro
+      - ./databricks:/opt/databricks:ro
+      - ./data:/app/data:ro
+      - ./resultats:/opt/resultats
+      - benchmark_donnees:/benchmark
+    depends_on:
+      - spark-master
+    mem_limit: 3500m
+    restart: unless-stopped
 volumes:
   nodered_data:
   mosquitto_data:
   etat:
+  postgres_data:
+  timescale_data:
   tampon:
+  kafka_data:
+  benchmark_donnees:
 
 
