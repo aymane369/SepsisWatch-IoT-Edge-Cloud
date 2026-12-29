@@ -1,7 +1,6 @@
 # Tests et résultats (partie Databricks)
 
 Un test est utile s'il peut échouer : chaque ligne dit comment le refaire. La colonne « Résultat » ne contient que ce qui a vraiment été observé ;
-« à noter » veut dire que le test reste à exécuter dans Databricks et que le résultat doit être écrit ici.
 
 ## 1. Tests fonctionnels (cahier des charges, §14)
 
@@ -9,12 +8,12 @@ Un test est utile s'il peut échouer : chaque ligne dit comment le refaire. La c
 |---|---|---|---|---|
 | Acquisition | Les fichiers du pont arrivent dans le Volume | Exécuter `01_bronze`, lire les comptages | autant de fichiers que déposés ; lignes > 0 | Essai du 6 déc. 2026 : 6 fichiers par table ; `bronze_vitals` 3 760 lignes, `bronze_patients` 170, `bronze_labo` 1 200 |
 | Transport vers le Cloud | L'envoi automatique transmet les fichiers | `docker compose logs envoi-databricks` | « connecté à Databricks » puis « N fichiers envoyés » | 39 fichiers envoyés au premier passage |
-| Lecture unique | Un fichier déjà lu n'est jamais relu | Relancer `01_bronze` sans nouveau fichier | comptages identiques | à noter |
-| Persistance | Les données restent lisibles après l'arrêt du calcul | Fermer la session ou arrêter le calcul, rouvrir, `SELECT COUNT(*) FROM workspace.sepsiswatch.bronze_vitals` | même nombre qu'avant l'arrêt | à noter |
+| Lecture unique | Un fichier déjà lu n'est jamais relu | Relancer `01_bronze` sans nouveau fichier | comptages identiques | Databricks, 29 décembre 2026 : `bronze_vitals` à 57 285 lignes avant et après la relance, **aucun fichier relu** |
+| Persistance | Les données restent lisibles après l'arrêt du calcul | Fermer la session ou arrêter le calcul, rouvrir, `SELECT COUNT(*) FROM workspace.sepsiswatch.bronze_vitals` | même nombre qu'avant l'arrêt | Databricks, 29 décembre 2026 : entrepôt SQL arrêté puis relancé, **57 285 lignes** avant et après |
 | Traitement Silver | Aucune ligne perdue, aucun doublon | `02_silver` : cellule « clés en double », table `silver_quality` | 0 clé en double ; lignes Silver = Bronze moins rejets et doublons | Essai du 6 déc. 2026 : 0 doublon, 0 rejet, 3 760 lignes en entrée et en sortie |
-| Traitement Gold | Pas de fuite du futur | `03_gold`, cellule « test anti-fuite » : on coupe un patient à l'heure t et on recalcule | 0 différence | Spark local, données PhysioNet réelles (2 000 patients, 78 083 lignes) : patient de 279 h, heure 140, 107 variables comparées, **0 différence**. Dans Databricks : à noter |
-| Cohérence des agrégations | Gold a autant de lignes que Silver | `03_gold`, vérification 1 | égalité | à noter |
-| Analyse descriptive | Un indicateur se recalcule et donne le résultat annoncé | Rejouer une requête de `04_analyses.py` sur le jeu d'exemple de `INDICATEURS.md` | résultats identiques à ceux du document | Les 12 requêtes ont été exécutées sur Spark 4.0.1 (mode ANSI) : résultats identiques à un calcul à la main (par exemple A1 : 5 températures manquantes sur 8 = 62,5 %). Sur les tables Databricks : à noter |
+| Traitement Gold | Pas de fuite du futur | `03_gold`, cellule « test anti-fuite » : on coupe un patient à l'heure t et on recalcule | 0 différence | Spark local, données PhysioNet réelles (2 000 patients, 78 083 lignes) : 107 variables comparées, 0 différence. Databricks, 29 décembre 2026 : patient de 234 h, heure 118, 109 variables comparées, **0 différence** |
+| Cohérence des agrégations | Gold a autant de lignes que Silver | `03_gold`, vérification 1 | égalité | Databricks, 29 décembre 2026 : Silver 57 280 lignes, Gold 57 280 lignes, 0 clé en double |
+| Analyse descriptive | Un indicateur se recalcule et donne le résultat annoncé | Rejouer une requête de `04_analyses.py` sur le jeu d'exemple de `INDICATEURS.md` | résultats identiques à ceux du document | Les 12 requêtes ont été exécutées sur Spark 4.0.1 (mode ANSI) : résultats identiques à un calcul à la main (par exemple A1 : 5 températures manquantes sur 8 = 62,5 %). Sur Databricks, `04_analyses` s'exécute sans erreur sur les tables réelles (29 décembre 2026) |
 | Bout en bout | Du fichier déposé à la table Gold | Lancer le job `sepsiswatch_cycle` (Run now) | 3 tâches réussies | Essai : réussi en 2 min 7 s (Bronze 1 min 9 s, Silver 35 s, Gold 21 s) |
 | Modèle prédictif | Métriques sur des données de test distinctes | Responsabilité de P4 | | |
 
@@ -34,7 +33,7 @@ Scénario anormal reproductible (cahier des charges, §13.3 et §14). Le script 
 (`DELETE FROM workspace.sepsiswatch.bronze_vitals WHERE _source_file LIKE '%vitals_anomalies_%'` et relancer Silver et Gold).
 
 **Résultat observé** : la logique Silver a été exécutée sur Spark 4.0.1 avec ces cinq lignes et une vraie mesure : 3 lignes rejetées, 1 doublon retiré, 1 valeur hors plage mise à NULL,
-2 lignes restantes (la vraie mesure et le patient fictif avec `hr` NULL), exactement comme attendu. Dans Databricks : à noter.
+2 lignes restantes (la vraie mesure et le patient fictif avec `hr` NULL), exactement comme attendu. Dans Databricks (29 décembre 2026) : 3 lignes rejetées, 1 doublon retiré, 1 `hr` hors plage, 1 mesure sans fiche patient, **conforme** ; les 5 lignes de test ont ensuite été supprimées.
 
 ## 3. Expérimentation mesurée (cahier des charges, §12)
 
@@ -44,7 +43,7 @@ Le banc d'essai Spark local est décrit dans `benchmark/README.md`. Vérificatio
 |---|---|
 | Une exécution à 1 worker et une à 2 workers sur les 40 336 patients (1 552 210 lignes) | les deux gardent toutes les lignes de l'entrée à Silver puis Gold ; 1 Go de mémoire par exécuteur suffit |
 | Contrôle du nombre de lignes à chaque exécution | une exécution dont le dossier de travail avait été supprimé par erreur a été signalée `ecart_lignes` (388 454 lignes au lieu de 1 552 210) et exclue des statistiques : le garde-fou fonctionne |
-| Expérience complète (5 répétitions, 3 volumes) | à lancer ; les résultats seront dans `resultats/benchmark_spark/` |
+| Expérience complète (5 répétitions, 3 volumes) | accélération de 1,31 à 1,42 avec 2 workers (2 000, 10 000 et 40 336 patients), voir `resultats/benchmark_spark/synthese.csv` |
 
 ## 4. Anomalies, échecs et limites connus
 
