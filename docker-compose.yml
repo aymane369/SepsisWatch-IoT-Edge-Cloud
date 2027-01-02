@@ -212,6 +212,74 @@ services:
       - ./sortie:/app/sortie
     mem_limit: 128m
     restart: on-failure:3
+  recevoir-predictions:
+    build:
+      context: ./outils
+      dockerfile: Dockerfile.predictions
+    container_name: recevoir-predictions
+    environment:
+      - DATABRICKS_HOST=${DATABRICKS_HOST}
+      - DATABRICKS_TOKEN=${DATABRICKS_TOKEN}
+      - TIMESCALE_HOST=timescaledb
+      - TIMESCALE_USER=${TIMESCALE_USER}
+      - TIMESCALE_PASSWORD=${TIMESCALE_PASSWORD}
+      - TIMESCALE_DB=${TIMESCALE_DB}
+    volumes:
+      - ./sortie:/app/sortie
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+  exporteur-metriques:
+    build:
+      context: ./outils
+      dockerfile: Dockerfile.exporteur
+    container_name: exporteur-metriques
+    environment:
+      - TIMESCALE_HOST=timescaledb
+      - TIMESCALE_USER=${TIMESCALE_USER}
+      - TIMESCALE_PASSWORD=${TIMESCALE_PASSWORD}
+      - TIMESCALE_DB=${TIMESCALE_DB}
+      - LABO_URL=http://labo:8000/sante
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - exporteur-metriques
+    mem_limit: 256m
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - TIMESCALE_USER=${TIMESCALE_USER}
+      - TIMESCALE_PASSWORD=${TIMESCALE_PASSWORD}
+      - TIMESCALE_DB=${TIMESCALE_DB}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    mem_limit: 512m
+    restart: unless-stopped
   postgres:
     image: postgres:16
     container_name: postgres
@@ -335,5 +403,7 @@ volumes:
   tampon:
   kafka_data:
   benchmark_donnees:
+  prometheus_data:
+  grafana_data:
 
 

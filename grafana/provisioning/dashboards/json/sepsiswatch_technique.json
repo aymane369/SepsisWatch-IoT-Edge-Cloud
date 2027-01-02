@@ -1,0 +1,159 @@
+{
+  "uid": "sepsiswatch-technique",
+  "title": "SepsisWatch - Technique & MLOps",
+  "tags": ["sepsiswatch", "mlops", "prometheus", "p4"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "TimescaleDB",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_timescale_up" }],
+      "options": { "colorMode": "background_solid", "graphMode": "none" },
+      "fieldConfig": { "defaults": { "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }] } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "API Labo",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_labo_up" }],
+      "options": { "colorMode": "background_solid", "graphMode": "none" },
+      "fieldConfig": { "defaults": { "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "orange" }, "1": { "text": "UP", "color": "green" } } }] } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Mesures totales",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_mesures_total" }],
+      "options": { "graphMode": "area", "colorMode": "value" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Latence Edge p95",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_edge_latency_ms_p95" }],
+      "fieldConfig": { "defaults": { "unit": "ms", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1500 }, { "color": "red", "value": 3000 }] } } }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Prédictions Cloud",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_predictions_total" }],
+      "options": { "graphMode": "area", "colorMode": "value" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "purple" } } }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Délai Cloud p95",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sepsiswatch_cloud_lag_s_p95" }],
+      "fieldConfig": { "defaults": { "unit": "s", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 300 }, { "color": "red", "value": 600 }] } } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Débit d'ingestion (mesures / 30 s)",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 75 } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('30 seconds', time) AS time, COUNT(*) AS \"Mesures\" FROM mesures WHERE $__timeFilter(time) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Latence Edge → TimescaleDB (p50 / p95 ms)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "lineWidth": 2, "showPoints": "always", "pointSize": 4 } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('1 minute', time) AS time, percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (ecrit_a - time)) * 1000) AS \"p50 (ms)\", percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (ecrit_a - time)) * 1000) AS \"p95 (ms)\" FROM mesures WHERE $__timeFilter(time) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Dérive des scores : risque moyen Edge vs Cloud",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 11 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "custom": { "drawStyle": "line", "lineWidth": 2, "showPoints": "always", "pointSize": 4, "spanNulls": true } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('1 minute', time) AS time, AVG(risque_edge) AS \"Edge moyen\" FROM mesures WHERE $__timeFilter(time) GROUP BY 1 ORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('1 minute', time) AS time, AVG(risque) AS \"Cloud moyen\" FROM predictions WHERE $__timeFilter(time) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Contrôle de complétude (heures manquantes par service)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 11 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "center" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "Svc" }, "properties": [{ "id": "custom.width", "value": 70 }] },
+          { "matcher": { "id": "byName", "options": "Patients" }, "properties": [{ "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "Reçues" }, "properties": [{ "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "Attendues" }, "properties": [{ "id": "custom.width", "value": 105 }] },
+          { "matcher": { "id": "byName", "options": "Manq." }, "properties": [{ "id": "custom.width", "value": 85 }, { "id": "custom.cellOptions", "value": { "type": "color-text" } }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }] }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH p AS (SELECT service, patient_id, COUNT(*) AS recues, MAX(heure_sejour) - MIN(heure_sejour) + 1 AS attendues FROM mesures WHERE $__timeFilter(time) GROUP BY service, patient_id) SELECT service AS \"Svc\", COUNT(*) AS \"Patients\", SUM(recues) AS \"Reçues\", SUM(attendues) AS \"Attendues\", SUM(attendues - recues) AS \"Manq.\" FROM p GROUP BY service ORDER BY service"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "barchart",
+      "title": "Taux d'alertes Cloud vs Edge par service",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 18 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH e AS (SELECT service, AVG(CASE WHEN priorite <> 'aucune' THEN 1.0 ELSE 0.0 END) AS edge_alerte_pct FROM mesures WHERE $__timeFilter(time) GROUP BY service), c AS (SELECT service, AVG(CASE WHEN alerte THEN 1.0 ELSE 0.0 END) AS cloud_alerte_pct FROM predictions WHERE $__timeFilter(time) GROUP BY service) SELECT 'Service ' || COALESCE(e.service, c.service) AS service, ROUND(COALESCE(e.edge_alerte_pct, 0)::numeric, 3) AS \"Edge (NEWS2/LogReg)\", ROUND(COALESCE(c.cloud_alerte_pct, 0)::numeric, 3) AS \"Cloud (LightGBM)\" FROM e FULL OUTER JOIN c ON e.service = c.service ORDER BY COALESCE(e.service, c.service)"
+        }
+      ]
+    }
+  ]
+}

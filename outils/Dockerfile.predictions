@@ -1,0 +1,5 @@
+FROM python:3.10-slim
+WORKDIR /app
+RUN pip install --no-cache-dir databricks-sdk "psycopg[binary]"
+COPY recevoir_predictions.py alarmes_cloud.sql ./
+CMD ["python", "-u", "recevoir_predictions.py"]

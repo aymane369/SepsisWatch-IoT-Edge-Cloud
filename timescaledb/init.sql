@@ -35,8 +35,10 @@ CREATE TABLE IF NOT EXISTS predictions (
     risque          REAL,                            -- risque de sepsis dans 6 h, de 0 à 1
     alerte          BOOLEAN,
     modele_version  TEXT,
+    shap_top3       TEXT,                            -- top 3 des variables SHAP (explications locales P4)
     recu_a          TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (patient_id, heure_sejour, modele_version, time)
 );
 SELECT create_hypertable('predictions', by_range('time'), if_not_exists => TRUE);
 CREATE INDEX IF NOT EXISTS predictions_lit_time ON predictions (lit, time DESC);
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS shap_top3 TEXT;

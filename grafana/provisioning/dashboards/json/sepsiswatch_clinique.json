@@ -1,0 +1,406 @@
+{
+  "uid": "sepsiswatch-clinique",
+  "title": "SepsisWatch - Vue Soignants",
+  "tags": ["sepsiswatch", "clinique", "p4"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "timescaledb" },
+        "query": "SELECT DISTINCT service FROM mesures WHERE service IS NOT NULL ORDER BY 1",
+        "includeAll": true,
+        "allValue": "1,2,3,4",
+        "multi": false,
+        "refresh": 2,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "lit",
+        "label": "Lit",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "timescaledb" },
+        "query": "SELECT DISTINCT lit FROM mesures WHERE lit IS NOT NULL ORDER BY 1",
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2,
+        "current": { "text": "1", "value": "1" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Lits recevant des mesures (2 min)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COUNT(DISTINCT (service, lit)) AS lits FROM mesures WHERE time > now() - interval '2 minutes' AND service IN (${service})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background_solid", "graphMode": "none" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Lits prioritaires (urgente / critique)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH d AS (SELECT DISTINCT ON (lit) lit, priorite FROM mesures WHERE $__timeFilter(time) AND service IN (${service}) ORDER BY lit, time DESC) SELECT COUNT(*) AS lits FROM d WHERE priorite IN ('urgente', 'critique')"
+        }
+      ],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 5 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background_solid", "graphMode": "none" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Alertes Cloud LightGBM",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COUNT(DISTINCT patient_id) AS alertes_cloud FROM predictions WHERE alerte IS TRUE AND $__timeFilter(time) AND service IN (${service})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 5 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background_solid", "graphMode": "none" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Risque Cloud moyen",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT ROUND(AVG(risque)::numeric, 4) AS risque_moy FROM predictions WHERE $__timeFilter(time) AND service IN (${service})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.03 }, { "color": "red", "value": 0.10 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "État des lits (Edge NEWS2 + prédiction Cloud LightGBM + top 3 SHAP)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 4 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "options": { "showHeader": true, "cellHeight": "sm", "sortBy": [{ "displayName": "Cloud", "desc": true }] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH dm AS (SELECT DISTINCT ON (lit) lit, service, patient_id, heure_sejour, time, news2, priorite, risque_edge FROM mesures WHERE service IN (${service}) ORDER BY lit, time DESC) SELECT dm.service AS \"Svc\", dm.lit AS \"Lit\", dm.patient_id AS \"Patient\", dm.heure_sejour AS \"H\", dm.news2 AS \"NEWS2\", dm.priorite AS \"Priorité\", ROUND(dm.risque_edge::numeric, 3) AS \"Edge\", ROUND(dp.risque_cloud::numeric, 3) AS \"Cloud\", dp.alerte_cloud AS \"Alerte\", dp.shap_top3 AS \"Top 3 raisons SHAP\", dp.heure_sejour AS \"H Cloud\", dp.modele_version AS \"Modèle\" FROM dm LEFT JOIN LATERAL (SELECT heure_sejour, risque AS risque_cloud, alerte AS alerte_cloud, modele_version, shap_top3 FROM predictions p WHERE p.patient_id = dm.patient_id AND p.heure_sejour <= dm.heure_sejour ORDER BY p.heure_sejour DESC, p.recu_a DESC, p.time DESC LIMIT 1) dp ON true ORDER BY COALESCE(dp.risque_cloud, dm.risque_edge, 0) DESC, dm.news2 DESC NULLS LAST LIMIT 80"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "left", "filterable": false } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "Svc" }, "properties": [{ "id": "custom.width", "value": 52 }] },
+          { "matcher": { "id": "byName", "options": "Lit" }, "properties": [{ "id": "custom.width", "value": 48 }] },
+          { "matcher": { "id": "byName", "options": "Patient" }, "properties": [{ "id": "custom.width", "value": 152 }, { "id": "custom.filterable", "value": true }] },
+          { "matcher": { "id": "byName", "options": "H" }, "properties": [{ "id": "custom.width", "value": 50 }] },
+          { "matcher": { "id": "byName", "options": "H Cloud" }, "properties": [{ "id": "custom.width", "value": 74 }] },
+          { "matcher": { "id": "byName", "options": "NEWS2" }, "properties": [{ "id": "custom.width", "value": 68 }, { "id": "custom.cellOptions", "value": { "type": "color-text" } }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 5 }, { "color": "red", "value": 7 }] } }] },
+          { "matcher": { "id": "byName", "options": "Priorité" }, "properties": [{ "id": "custom.width", "value": 92 }, { "id": "custom.filterable", "value": true }, { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "critique": { "color": "red", "text": "CRITIQUE" }, "urgente": { "color": "orange", "text": "URGENTE" }, "vigilance": { "color": "yellow", "text": "VIGILANCE" }, "aucune": { "color": "green", "text": "AUCUNE" } } }] }] },
+          { "matcher": { "id": "byName", "options": "Edge" }, "properties": [{ "id": "unit", "value": "percentunit" }, { "id": "decimals", "value": 1 }, { "id": "custom.width", "value": 72 }] },
+          { "matcher": { "id": "byName", "options": "Cloud" }, "properties": [{ "id": "unit", "value": "percentunit" }, { "id": "decimals", "value": 1 }, { "id": "custom.width", "value": 76 }, { "id": "custom.cellOptions", "value": { "type": "color-text" } }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.03 }, { "color": "red", "value": 0.10 }] } }] },
+          { "matcher": { "id": "byName", "options": "Alerte" }, "properties": [{ "id": "custom.width", "value": 82 }, { "id": "custom.filterable", "value": true }, { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "true": { "color": "red", "text": "ALERTE" }, "false": { "color": "green", "text": "CALME" } } }] }] },
+          { "matcher": { "id": "byName", "options": "Top 3 raisons SHAP" }, "properties": [{ "id": "custom.minWidth", "value": 270 }] },
+          { "matcher": { "id": "byName", "options": "Modèle" }, "properties": [{ "id": "custom.width", "value": 110 }] }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Constantes vitales - Lit ${lit}",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "lineWidth": 2, "showPoints": "always", "pointSize": 5, "spanNulls": true } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT time, hr AS \"FC (bpm)\", resp AS \"FR (/min)\", o2sat AS \"SpO2 (%)\", sbp AS \"PAS (mmHg)\", map AS \"PAM (mmHg)\" FROM mesures WHERE lit = ${lit} AND $__timeFilter(time) ORDER BY time"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Risque Sepsis : Edge vs Cloud (LightGBM) - Lit ${lit}",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "datasource": { "type": "postgres", "uid": "timescaledb" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "showPoints": "always", "pointSize": 5, "spanNulls": true, "fillOpacity": 12 }
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT time, risque_edge AS \"Risque Edge (LogReg)\" FROM mesures WHERE lit = ${lit} AND $__timeFilter(time) ORDER BY time"
+        },
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawSql": "SELECT time, risque AS \"Risque Cloud (LightGBM)\" FROM predictions WHERE lit = ${lit} AND $__timeFilter(time) ORDER BY time"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Alarmes Cloud envoyées (nouvelles + rappels)",
+      "description": "Rouge = NEWS2 >= 7 et modèle. Orange = NEWS2 >= 7 seul. Jaune = modèle seul. Alarme à l'apparition ou à l'aggravation, rappel toutes les 6 h, fin après 3 h calmes. La couleur reste au niveau le plus haut jusqu'à la fin de l'alarme.",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "timescaledb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE couleur = 'rouge') AS \"Rouge\", COUNT(*) FILTER (WHERE couleur = 'orange') AS \"Orange\", COUNT(*) FILTER (WHERE couleur = 'jaune') AS \"Jaune\" FROM alarmes_cloud WHERE evenement IN ('nouvelle', 'rappel') AND $__timeFilter(time) AND service IN (${service})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rouge"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Orange"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Jaune"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Journal des alarmes Cloud (couleur selon NEWS2 + LightGBM)",
+      "description": "Rouge = NEWS2 >= 7 et modèle. Orange = NEWS2 >= 7 seul. Jaune = modèle seul. Alarme à l'apparition ou à l'aggravation, rappel toutes les 6 h, fin après 3 h calmes. La couleur reste au niveau le plus haut jusqu'à la fin de l'alarme.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 26
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "timescaledb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT time AS \"Heure\", service AS \"Svc\", lit AS \"Lit\", patient_id AS \"Patient\", heure_sejour AS \"H\", evenement AS \"Evénement\", couleur AS \"Couleur\", news2 AS \"NEWS2\", ROUND(risque::numeric, 3) AS \"Risque\", shap_top3 AS \"Pourquoi (SHAP)\" FROM alarmes_cloud WHERE evenement IS NOT NULL AND $__timeFilter(time) AND service IN (${service}) ORDER BY time DESC LIMIT 200"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Couleur"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "rouge": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "orange": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "jaune": {
+                        "color": "yellow",
+                        "index": 2
+                      },
+                      "aucune": {
+                        "color": "transparent",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Svc"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 52
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lit"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 48
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "H"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 50
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "NEWS2"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 68
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risque"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Patient"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 152
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
