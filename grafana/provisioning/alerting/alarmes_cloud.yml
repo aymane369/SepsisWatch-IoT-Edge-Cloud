@@ -1,0 +1,64 @@
+# Règle d'alerte : un lit est en alarme Cloud rouge (NEWS2 élevé et alerte du modèle).
+# Elle regarde le patient présent dans le lit, à son heure de séjour : elle s'éteint quand l'alarme
+# finit ou que le patient sort. Visible dans Grafana > Alerting. Aucun envoi externe n'est configuré.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: alarmes_cloud
+    folder: SepsisWatch
+    interval: 1m
+    rules:
+      - uid: sepsiswatch_alarme_rouge
+        title: Lit en alarme Cloud rouge
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          gravite: rouge
+        annotations:
+          summary: "Alarme rouge : {{ $labels.lit }} ({{ $labels.service }}), NEWS2 élevé et alerte du modèle"
+          __dashboardUid__: sepsiswatch-clinique
+          __panelId__: "9"
+        data:
+          - refId: A
+            datasourceUid: timescaledb
+            relativeTimeRange:
+              from: 900
+              to: 0
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: |
+                WITH lits AS (
+                    SELECT DISTINCT ON (lit) lit, service, patient_id, heure_sejour
+                    FROM mesures WHERE time > now() - interval '2 minutes'
+                    ORDER BY lit, time DESC
+                ), etats AS (
+                    SELECT patient_id, heure_sejour, couleur, risque FROM alarmes_cloud
+                    WHERE patient_id = ANY (ARRAY(SELECT patient_id FROM lits))
+                )
+                SELECT 'lit ' || l.lit AS lit, 'service ' || l.service AS service, e.risque::float8 AS risque
+                FROM lits l
+                JOIN LATERAL (
+                    SELECT couleur, risque FROM etats
+                    WHERE etats.patient_id = l.patient_id AND etats.heure_sejour <= l.heure_sejour
+                    ORDER BY etats.heure_sejour DESC LIMIT 1
+                ) e ON true
+                WHERE e.couleur = 'rouge'
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 900
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]

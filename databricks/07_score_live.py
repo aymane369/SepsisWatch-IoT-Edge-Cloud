@@ -143,11 +143,15 @@ print(f"Modèle chargé : {MODEL_NAME}@{MODEL_ALIAS} -> {modele_version} (seuil=
 gold_df = spark.table(GOLD_TABLE)
 
 if not SCORE_ALL and spark.catalog.tableExists(PRED_TABLE):
-    done_keys = (spark.table(PRED_TABLE)
-                 .filter(F.col("modele_version") == modele_version)
-                 .select("patient_id", "heure_sejour")
-                 .distinct())
-    to_score = gold_df.join(done_keys, ["patient_id", "heure_sejour"], "left_anti")
+    # Une heure déjà scorée est scorée à nouveau quand une mesure plus récente arrive (patient rejoué),
+    # sinon le risque affiché à l'hôpital reste figé.
+    done = (spark.table(PRED_TABLE)
+            .filter(F.col("modele_version") == modele_version)
+            .groupBy("patient_id", "heure_sejour")
+            .agg(F.max(F.to_timestamp("time")).alias("time_scoree")))
+    to_score = (gold_df.join(done, ["patient_id", "heure_sejour"], "left")
+                .filter(F.col("time_scoree").isNull() | (F.to_timestamp("ts") > F.col("time_scoree")))
+                .drop("time_scoree"))
 else:
     to_score = gold_df
 

@@ -59,8 +59,11 @@ EXPERIMENT_NAME = "/Shared/sepsiswatch_p4"
 # Paramètres modifiables via widgets (pratique pour un Job ou DAG Airflow)
 dbutils.widgets.text("source_table", SOURCE_TABLE)
 dbutils.widgets.text("register_model", "true")
+# Le simulateur rejoue les patients de A après les 15 000 premiers : le modèle ne doit pas les avoir vus.
+dbutils.widgets.text("n_patients_A_appris", "15000")
 SOURCE_TABLE = dbutils.widgets.get("source_table")
 REGISTER_MODEL = dbutils.widgets.get("register_model").strip().lower() == "true"
+N_PATIENTS_A_APPRIS = int(dbutils.widgets.get("n_patients_A_appris"))
 
 # Colonnes exclues des features (métadonnées + cible + identifiant d'hôpital)
 NON_FEATURE_COLS = {"patient_id", "heure_sejour", "ts", "service", "lit", "hopital", "sepsis_label"}
@@ -314,6 +317,13 @@ df_A = pdf[pdf["hopital"] == "A"].reset_index(drop=True)
 df_B = pdf[pdf["hopital"] == "B"].reset_index(drop=True)
 assert len(df_A) > 0 and len(df_B) > 0, "Les hôpitaux A et B doivent être présents dans gold_features_train"
 
+# Apprentissage sur A sans les patients de la démonstration (même règle que entrainement/entrainer.py).
+# Le test B -> A reste sur tout l'hôpital A.
+ids_A_appris = sorted(df_A["patient_id"].unique())[:N_PATIENTS_A_APPRIS]
+df_A_appris = df_A[df_A["patient_id"].isin(ids_A_appris)].reset_index(drop=True)
+print(f"Hôpital A : {len(ids_A_appris):,} patients pour apprendre, "
+      f"{df_A['patient_id'].nunique() - len(ids_A_appris):,} réservés à la démonstration")
+
 # COMMAND ----------
 # MAGIC %md
 # MAGIC ## 3. Entraînement et suivi MLflow (A → B et B → A)
@@ -514,7 +524,7 @@ def run_experiment(train_hosp_df, test_hosp_df, train_name, test_name):
     return results
 
 
-res_AB = run_experiment(df_A, df_B, "A", "B")
+res_AB = run_experiment(df_A_appris, df_B, "A", "B")
 res_BA = run_experiment(df_B, df_A, "B", "A")
 
 # COMMAND ----------
@@ -553,6 +563,7 @@ if REGISTER_MODEL:
     client.set_model_version_tag(MODEL_NAME, mv.version, "alert_rate_B", str(res_AB["lgbm"]["test"]["alert_rate_h"]))
     client.set_model_version_tag(MODEL_NAME, mv.version, "threshold", str(round(champion_threshold, 4)))
     client.set_model_version_tag(MODEL_NAME, mv.version, "split", "A_to_B")
+    client.set_model_version_tag(MODEL_NAME, mv.version, "n_patients_A_appris", str(len(ids_A_appris)))
 
     promote = True
     try:

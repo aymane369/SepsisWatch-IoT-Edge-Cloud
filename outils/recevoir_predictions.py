@@ -32,6 +32,7 @@ VOLUME = os.environ.get("DATABRICKS_VOLUME", "/Volumes/workspace/sepsiswatch/lan
 REMOTE_DIR = f"{VOLUME}/predictions"
 INTERVALLE = int(os.environ.get("INTERVALLE_PREDICTIONS", "15"))
 ETAT = DOSSIER_SORTIE / ".predictions_recues.json"
+TAILLE_LOT = 5000   # lignes insérées à la fois
 
 INSERTION = """
     INSERT INTO predictions (time, patient_id, service, lit, heure_sejour,
@@ -93,6 +94,23 @@ def parser_jsonl(texte):
     return lignes
 
 
+def lots_de_lignes(flux, taille=TAILLE_LOT, octets=1 << 20):
+    """Lit le fichier par morceaux et rend des lots de lignes : un gros fichier ne tient pas
+    dans la mémoire du conteneur (128 Mo)."""
+    reste, lot = b"", []
+    while morceau := flux.read(octets):
+        *completes, reste = (reste + morceau).split(b"\n")
+        for ligne in completes:
+            lot.append(ligne.decode("utf-8"))
+            if len(lot) == taille:
+                yield "\n".join(lot)
+                lot = []
+    if reste:
+        lot.append(reste.decode("utf-8"))
+    if lot:
+        yield "\n".join(lot)
+
+
 def un_passage(w, conn, deja):
     """Télécharge les nouveaux fichiers JSONL de prédictions et les insère dans TimescaleDB."""
     try:
@@ -113,15 +131,15 @@ def un_passage(w, conn, deja):
     nb_lignes = 0
     for f in fichiers:
         resp = w.files.download(f.path)
-        contenu = resp.contents.read().decode("utf-8")
-        rows = parser_jsonl(contenu)
-        if rows:
-            with conn.cursor() as cur:
-                cur.executemany(INSERTION, rows)
+        for texte in lots_de_lignes(resp.contents):
+            rows = parser_jsonl(texte)
+            if rows:
+                with conn.transaction(), conn.cursor() as cur:
+                    cur.executemany(INSERTION, rows)
+            nb_lignes += len(rows)
         deja.add(f.name)
         sauver_etat(deja)
         nb_fichiers += 1
-        nb_lignes += len(rows)
     return nb_fichiers, nb_lignes
 
 

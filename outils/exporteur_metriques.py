@@ -22,6 +22,13 @@ def check_labo():
         return 0
 
 
+def jauge(nom, aide, valeur, decimales):
+    """Sans donnée, rien n'est publié : Grafana affiche "No data" au lieu d'un faux 0."""
+    if valeur is None:
+        return []
+    return [f"# HELP {nom} {aide}", f"# TYPE {nom} gauge", f"{nom} {float(valeur):.{decimales}f}"]
+
+
 def collect_metrics():
     lignes = [
         "# HELP sepsiswatch_labo_up Disponibilité de l'API labo (1 = ok, 0 = panne)",
@@ -43,13 +50,13 @@ def collect_metrics():
                         COUNT(*) FILTER (WHERE ecrit_a > now() - interval '1 minute')::bigint,
                         COUNT(DISTINCT patient_id) FILTER (WHERE time > now() - interval '2 minutes')::bigint,
                         COUNT(DISTINCT service) FILTER (WHERE time > now() - interval '2 minutes')::bigint,
-                        COALESCE(percentile_cont(0.5) WITHIN GROUP (
+                        percentile_cont(0.5) WITHIN GROUP (
                             ORDER BY EXTRACT(EPOCH FROM (ecrit_a - time)) * 1000
-                        ) FILTER (WHERE ecrit_a > now() - interval '5 minutes'), 0),
-                        COALESCE(percentile_cont(0.95) WITHIN GROUP (
+                        ) FILTER (WHERE ecrit_a > now() - interval '5 minutes'),
+                        percentile_cont(0.95) WITHIN GROUP (
                             ORDER BY EXTRACT(EPOCH FROM (ecrit_a - time)) * 1000
-                        ) FILTER (WHERE ecrit_a > now() - interval '5 minutes'), 0),
-                        COALESCE(AVG(risque_edge) FILTER (WHERE ecrit_a > now() - interval '5 minutes'), 0)
+                        ) FILTER (WHERE ecrit_a > now() - interval '5 minutes'),
+                        AVG(risque_edge) FILTER (WHERE ecrit_a > now() - interval '5 minutes')
                     FROM mesures""")
                 m_tot, m_1m, p_act, s_act, lat_p50, lat_p95, edge_mean = cur.fetchone()
 
@@ -57,10 +64,10 @@ def collect_metrics():
                     SELECT
                         COUNT(*)::bigint,
                         COUNT(*) FILTER (WHERE alerte IS TRUE)::bigint,
-                        COALESCE(percentile_cont(0.95) WITHIN GROUP (
+                        percentile_cont(0.95) WITHIN GROUP (
                             ORDER BY EXTRACT(EPOCH FROM (recu_a - time))
-                        ) FILTER (WHERE recu_a > now() - interval '1 hour'), 0),
-                        COALESCE(AVG(risque) FILTER (WHERE recu_a > now() - interval '1 hour'), 0)
+                        ) FILTER (WHERE recu_a > now() - interval '1 hour'),
+                        AVG(risque) FILTER (WHERE recu_a > now() - interval '1 hour')
                     FROM predictions""")
                 pr_tot, pr_alert, cloud_p95, cloud_mean = cur.fetchone()
 
@@ -80,28 +87,18 @@ def collect_metrics():
             "# HELP sepsiswatch_active_services Services actifs (dernières 2 min)",
             "# TYPE sepsiswatch_active_services gauge",
             f"sepsiswatch_active_services {s_act}",
-            "# HELP sepsiswatch_edge_latency_ms_p50 Latence médiane simulateur -> TimescaleDB (ms, 5 min)",
-            "# TYPE sepsiswatch_edge_latency_ms_p50 gauge",
-            f"sepsiswatch_edge_latency_ms_p50 {float(lat_p50):.2f}",
-            "# HELP sepsiswatch_edge_latency_ms_p95 Latence p95 simulateur -> TimescaleDB (ms, 5 min)",
-            "# TYPE sepsiswatch_edge_latency_ms_p95 gauge",
-            f"sepsiswatch_edge_latency_ms_p95 {float(lat_p95):.2f}",
-            "# HELP sepsiswatch_edge_risk_mean Risque Edge moyen (5 min)",
-            "# TYPE sepsiswatch_edge_risk_mean gauge",
-            f"sepsiswatch_edge_risk_mean {float(edge_mean):.4f}",
             "# HELP sepsiswatch_predictions_total Nombre total de prédictions Cloud reçues",
             "# TYPE sepsiswatch_predictions_total counter",
             f"sepsiswatch_predictions_total {pr_tot}",
             "# HELP sepsiswatch_predictions_alerts_total Nombre total d'alertes Cloud reçues",
             "# TYPE sepsiswatch_predictions_alerts_total counter",
             f"sepsiswatch_predictions_alerts_total {pr_alert}",
-            "# HELP sepsiswatch_cloud_lag_s_p95 Délai p95 mesure -> prédiction Cloud reçue (s, 1 h)",
-            "# TYPE sepsiswatch_cloud_lag_s_p95 gauge",
-            f"sepsiswatch_cloud_lag_s_p95 {float(cloud_p95):.2f}",
-            "# HELP sepsiswatch_cloud_risk_mean Risque Cloud LightGBM moyen (1 h)",
-            "# TYPE sepsiswatch_cloud_risk_mean gauge",
-            f"sepsiswatch_cloud_risk_mean {float(cloud_mean):.4f}",
         ]
+        lignes += jauge("sepsiswatch_edge_latency_ms_p50", "Latence médiane simulateur -> TimescaleDB (ms, 5 min)", lat_p50, 2)
+        lignes += jauge("sepsiswatch_edge_latency_ms_p95", "Latence p95 simulateur -> TimescaleDB (ms, 5 min)", lat_p95, 2)
+        lignes += jauge("sepsiswatch_edge_risk_mean", "Risque Edge moyen (5 min)", edge_mean, 4)
+        lignes += jauge("sepsiswatch_cloud_lag_s_p95", "Délai p95 mesure -> prédiction Cloud reçue (s, 1 h)", cloud_p95, 2)
+        lignes += jauge("sepsiswatch_cloud_risk_mean", "Risque Cloud LightGBM moyen (1 h)", cloud_mean, 4)
     except Exception:
         lignes += [
             "# HELP sepsiswatch_timescale_up Disponibilité de TimescaleDB",
